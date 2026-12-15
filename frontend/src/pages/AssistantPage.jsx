@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { api } from '../api.js'
 
 const quickQuestions = [
   {
@@ -14,15 +15,23 @@ const quickQuestions = [
     description: 'Regional sales breakdown',
   },
   {
-    question: 'How many orders were placed this period?',
+    question: 'How many eligible orders are in the entire dataset?',
     description: 'Counts distinct eligible sales invoices',
+  },
+  {
+    question: 'What were net sales in November 2011?',
+    description: 'Verified example from the Online Retail dataset',
   },
 ]
 
-export default function AssistantPage({ darkMode, onToggleTheme }) {
+export default function AssistantPage({ darkMode, onToggleTheme, user }) {
+
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
   const conversationRef = useRef(null)
+  const requestRef = useRef(null)
+
+  useEffect(() => () => requestRef.current?.abort(), [])
 
   useEffect(() => {
     const conversation = conversationRef.current
@@ -32,25 +41,70 @@ export default function AssistantPage({ darkMode, onToggleTheme }) {
     }
   }, [messages])
 
-  const sendQuestion = (value) => {
+    const sendQuestion = async (value) => {
     const text = value.trim()
+    if (!text || requestRef.current) return
 
-    if (!text) {
+    setMessages((current) => [...current, { role: 'user', text }])
+    setQuestion('')
+
+    if (!user) {
+      setMessages((current) => [
+        ...current,
+        { role: 'assistant', text: 'Sign in to query retail data.' },
+      ])
       return
     }
 
-    setMessages((currentMessages) => [
-      ...currentMessages,
-      { role: 'user', text },
-      {
-        role: 'assistant',
-        text: 'I can’t query retail data in this preview. Connect authentication, an approved dataset, and the read-only MCP service to get an answer.',
-      },
-    ])
-    setQuestion('')
+    const controller = new AbortController()
+    requestRef.current = controller
+
+    try {
+      const result = await api('/retail/assistant', {
+        method: 'POST',
+        body: { question: text },
+        signal: controller.signal,
+      })
+
+      if (requestRef.current !== controller) return
+
+      const lines = result.type === 'clarification'
+        ? [result.message]
+        : result.rows.map((row) =>
+            result.columns.map((column) =>
+              `${column.replaceAll('_', ' ')}: ${row[column] ?? 'Unavailable'}`,
+            ).join(' · '),
+          )
+
+      if (lines.length === 0) lines.push('No matching results.')
+      if (result.truncated) lines.push('Showing only the first page of results.')
+
+      setMessages((current) => [
+        ...current,
+        { role: 'assistant', text: lines.join('\n') },
+      ])
+    } catch (error) {
+      if (requestRef.current !== controller || controller.signal.aborted) return
+
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'assistant',
+          text: error instanceof SyntaxError
+            ? 'The assistant received an unexpected response. Please try again.'
+            : error.referenceId
+              ? `The assistant could not complete the request. Reference: ${error.referenceId}`
+              : error.message,
+        },
+      ])
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null
+    }
   }
 
   const clearConversation = () => {
+    requestRef.current?.abort()
+    requestRef.current = null
     setMessages([])
     setQuestion('')
   }
@@ -75,9 +129,11 @@ export default function AssistantPage({ darkMode, onToggleTheme }) {
                   Ask questions about your approved retail data.
                 </p>
               </div>
-              <span className="assistant-ready-pill">
-                <span className="status-dot" /> Preview mode
-              </span>
+              {!user && (
+                <span className="assistant-ready-pill">
+                 <span className="status-dot" /> Preview mode
+                </span>  
+              )}
             </div>
 
             <div className="toolbar-actions">
@@ -245,7 +301,7 @@ export default function AssistantPage({ darkMode, onToggleTheme }) {
         <span aria-hidden="true">♧</span>
         <p>
           The assistant has read-only access. Questions and results stay in this
-          temporary conversation and aren’t saved in preview mode.
+          temporary conversation and aren’t saved.
         </p>
       </div>
     </div>
