@@ -1290,6 +1290,7 @@ td {
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
+  white-space: pre-line;
 }
 .assistant-page .chat-composer {
   margin: 0;

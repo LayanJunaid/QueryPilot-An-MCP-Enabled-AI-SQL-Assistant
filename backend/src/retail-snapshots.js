@@ -5,6 +5,7 @@ import express from 'express'
 import { registerRetail } from './retail.js'
 import { registerRetailForms } from './retail-forms.js'
 import { registerDashboard } from './dashboard.js'
+import { registerAssistant } from './modules/assistant/routes.js'
 
 async function buildSnapshot(profile, middleware, strict) {
   const router = express.Router()
@@ -24,6 +25,7 @@ async function buildSnapshot(profile, middleware, strict) {
     if (forms) resources.push(forms.pool)
     if (strict && profile.formsPath && !forms) throw new Error('Configured forms did not validate')
     const dashboard = await registerDashboard(router, { ...middleware, profile, retail })
+    registerAssistant(router, { ...middleware, profile })
     if (strict && profile.analyticsPath && !dashboard) throw new Error('Configured analytics did not validate')
     if (strict && (profile.datasetId !== retail.dataset.id || profile.version !== retail.dataset.version)) {
       throw new Error('Requested identity does not match the browse configuration')
@@ -84,6 +86,13 @@ async function readProfile(commandFile, filename) {
     datasetId: profile.datasetId,
     version: profile.version,
     browsePath: absolute(profile.browsePath),
+    mcpMappingPath: profile.mcpMappingPath === undefined
+      ? undefined
+      : absolute(profile.mcpMappingPath),
+    mcpDatabaseUrl: typeof profile.mcpDatabaseUrlEnv === 'string' &&
+      /^MCP_DATABASE_URL(?:_[A-Z0-9_]+)?$/.test(profile.mcpDatabaseUrlEnv)
+      ? process.env[profile.mcpDatabaseUrlEnv]
+      : undefined,
     readUrl: databaseUrl(profile.readUrlEnv, 'read'),
     formsPath: profile.formsPath === undefined ? undefined : absolute(profile.formsPath),
     writeUrl: profile.formsPath === undefined ? undefined : databaseUrl(profile.writeUrlEnv, 'write'),
